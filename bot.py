@@ -68,8 +68,25 @@ BOT_TOKEN      = os.environ.get("BOT_TOKEN", "")
 OWNER_ID       = int(os.environ.get("OWNER_ID") or "7849054022")
 API_ID         = int(os.environ.get("API_ID") or 0)
 API_HASH       = os.environ.get("API_HASH", "")
-DATA_DIR       = os.environ.get("DATA_DIR", ".")   # Render Disk দিলে /data দিন
-os.makedirs(DATA_DIR, exist_ok=True)
+# Render Free instance-এ /data mount থাকে না। ভুল/অপ্রাপ্য DATA_DIR থাকলেও
+# bot যেন permission error-এ crash না করে, তাই writable fallback ব্যবহার করি।
+_requested_data_dir = (os.environ.get("DATA_DIR") or "").strip()
+_default_data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+DATA_DIR = _requested_data_dir or _default_data_dir
+try:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    if not os.access(DATA_DIR, os.W_OK):
+        raise PermissionError(f"Directory is not writable: {DATA_DIR}")
+except (OSError, PermissionError) as _data_dir_error:
+    import tempfile
+    _fallback_data_dir = os.path.join(tempfile.gettempdir(), "vc-joiner-data")
+    os.makedirs(_fallback_data_dir, exist_ok=True)
+    logging.warning(
+        "[FILE] DATA_DIR %r ব্যবহার করা যাচ্ছে না (%s); writable fallback %r ব্যবহার হচ্ছে. "
+        "স্থায়ী data রাখার জন্য MongoDB Atlas configure করুন.",
+        DATA_DIR, _data_dir_error, _fallback_data_dir
+    )
+    DATA_DIR = _fallback_data_dir
 ACCOUNTS_FILE  = os.path.join(DATA_DIR, "accounts.json")
 ADMIN_FILE     = os.path.join(DATA_DIR, "admins.json")
 SILENCE_FILE   = os.path.join(DATA_DIR, "silence.wav")
