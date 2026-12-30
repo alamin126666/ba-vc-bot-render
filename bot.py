@@ -1928,12 +1928,38 @@ async def handle_import_doc(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     sessions = []
     try:
-        parsed = json.loads(text)
-        if isinstance(parsed, list):
-            sessions = [s for s in parsed if isinstance(s, str)]
-        elif isinstance(parsed, dict):
-            sessions = [v for v in parsed.values() if isinstance(v, str)]
-    except Exception:
+        # UTF-8 BOM সহ JSON-ও গ্রহণ করো। পুরোনো format: ["session", ...]
+        # অথবা {"phone": "session"}; নতুন/বাস্তব export format:
+        # {"phone": {"name": "...", "session": "..."}}
+        # এবং [{"phone": "...", "name": "...", "session": "..."}]।
+        parsed = json.loads(text.lstrip("\ufeff"))
+
+        def _collect_session_strings(value):
+            found = []
+            if isinstance(value, str):
+                candidate = value.strip()
+                if candidate:
+                    found.append(candidate)
+            elif isinstance(value, dict):
+                # Account object হলে শুধু session field নাও; name/phone নয়।
+                for key in ("session", "session_string", "sessionString", "string"):
+                    candidate = value.get(key)
+                    if isinstance(candidate, str) and candidate.strip():
+                        found.append(candidate.strip())
+                        break
+                else:
+                    # Nested containers/legacy phone -> session mapping.
+                    for child in value.values():
+                        found.extend(_collect_session_strings(child))
+            elif isinstance(value, list):
+                for child in value:
+                    found.extend(_collect_session_strings(child))
+            return found
+
+        sessions = _collect_session_strings(parsed)
+        # Preserve order while removing duplicates.
+        sessions = list(dict.fromkeys(sessions))
+    except (json.JSONDecodeError, TypeError, ValueError):
         sessions = [ln.strip() for ln in text.splitlines() if ln.strip()]
 
     if not sessions:
